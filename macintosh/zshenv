@@ -9,8 +9,6 @@ setopt EXTENDED_HISTORY
 setopt SHARE_HISTORY
 # append to history
 setopt APPEND_HISTORY
-# adds commands as they are typed, not at shell exit
-setopt INC_APPEND_HISTORY
 # expire duplicates first
 setopt HIST_EXPIRE_DUPS_FIRST
 # do not store duplications
@@ -19,10 +17,6 @@ setopt HIST_IGNORE_DUPS
 setopt HIST_FIND_NO_DUPS
 # removes blank lines from history
 setopt HIST_REDUCE_BLANKS
-# If within Tmux pane, trace its own command history.
-if [[ $TMUX_PANE ]]; then
-  HISTFILE=$HOME/.bash_history_tmux_${TMUX_PANE:1}
-fi
 
 # setup git env variables so the branch name will show up in bash prompt.
 uname=`uname`
@@ -120,13 +114,44 @@ myecho () {
 
 # Fire up tmux as dev windows.
 dev() {
-  if ! [[ $# -gt 0 ]]; then
-    echo "Expect Tmux session name. None provided."
+  # Reject a missing or empty session name before invoking tmux.
+  if (( $# == 0 )) || [[ -z "$1" ]]; then
+    echo "Expect Tmux session name. None provided." >&2
+    return 1
   fi
-  echo "Session name: [$1]"
 
-  # You can pass in `claude`/`opencode`/`codex` or other CLI for your own preference.
-  local _agent_command="${2:-traecli}"
+  # Support `dev kill <session_name>` with exact session targeting.
+  if [[ "$1" == "kill" ]]; then
+    if (( $# != 2 )) || [[ -z "$2" ]]; then
+      echo "Usage: dev kill <session_name>" >&2
+      return 1
+    fi
+    if ! type tmux >/dev/null 2>&1; then
+      echo "Tmux command not found" >&2
+      return 1
+    fi
+
+    local _kill_session="$2"
+    if ! tmux has-session -t "=${_kill_session}" 2>/dev/null; then
+      echo "Tmux session '${_kill_session}' not found." >&2
+      return 1
+    fi
+    if ! tmux kill-session -t "=${_kill_session}"; then
+      echo "Failed to kill tmux session '${_kill_session}'." >&2
+      return 1
+    fi
+    echo "Killed tmux session: [${_kill_session}]"
+    return 0
+  fi
+
+  # Store and display the validated workspace session name.
+  local _session="$1"
+  echo "Session name: [${_session}]"
+  # END: Store and display the validated workspace session name.
+
+  # You can pass in `claude`/`opencode`/`traex` or other CLI for your own preference.
+  # Use Codex as the default development agent.
+  local _agent_command="${2:-codex}"
 
   # Check if _agent_command exists
   if ! type "${_agent_command}" >/dev/null 2>&1; then
@@ -146,46 +171,55 @@ dev() {
   local _heavenly_king_3="Virūpākṣa-Investigator"
   local _heavenly_king_4="Vaiśravaṇa-Rounder"
 
-  # Create first window with 5 panes. And then create second window with 8 panes.
-  tmux a -t "$1" || {
-    echo "creating new workspace ${1}"
-    tmux \
-      new -s "$1" -n "$_main" "${_agent_command}"\; \
-      splitw -h -p 70 -t "$1:${_main}.1" \; \
-      splitw -h -p 40 -t "$1:${_main}.2" "${_agent_command}" \; \
-      splitw -v -p 50 -t "$1:${_main}.1" "${_agent_command}" \; \
-      splitw -v -p 50 -t "$1:${_main}.4" "${_agent_command}" \; \
-      select-pane -t "$1:${_main}.1" -T "${_heavenly_king_2}" \; \
-      select-pane -t "$1:${_main}.2" -T "${_heavenly_king_1}" \; \
-      select-pane -t "$1:${_main}.3" -T 'MonkeyNeverCramp' \; \
-      select-pane -t "$1:${_main}.4" -T "${_heavenly_king_3}" \; \
-      select-pane -t "$1:${_main}.5" -T "${_heavenly_king_4}" \; \
-      new-window -n "$_second" \; \
-      splitw -h -p 40 -t "$1:${_second}.1" \; \
-      splitw -h -p 50 -t "$1:${_second}.1" \; \
-      splitw -h -p 50 -t "$1:${_second}.3" \; \
-      splitw -v -p 50 -t "$1:${_second}.1" \; \
-      splitw -v -p 50 -t "$1:${_second}.3" \; \
-      splitw -v -p 50 -t "$1:${_second}.5" \; \
-      splitw -v -p 50 -t "$1:${_second}.7" \; \
-      select-pane -t "$1:${_second}.1" -T "coder1" \; \
-      select-pane -t "$1:${_second}.2" -T "coder2" \; \
-      select-pane -t "$1:${_second}.3" -T "coder3" \; \
-      select-pane -t "$1:${_second}.4" -T "coder4" \; \
-      select-pane -t "$1:${_second}.5" -T "unit tester1" \; \
-      select-pane -t "$1:${_second}.6" -T "unit tester2" \; \
-      select-pane -t "$1:${_second}.7" -T "integration tester" \; \
-      select-pane -t "$1:${_second}.8" -T "reviewer" \; \
-      send-keys -t "$1:${_second}.1" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.2" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.3" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.4" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.5" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.6" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.7" "${_agent_command}" C-m \; \
-      send-keys -t "$1:${_second}.8" "${_agent_command}" C-m \; \
-      selectp -t 1 \; \
-      select-window -t "$1:${_main}" \; \
-      selectp -t 1
-  }
+  # Reuse an exact session match and switch clients when already in tmux.
+  if tmux has-session -t "=${_session}" 2>/dev/null; then
+    if [[ -n "${TMUX:-}" ]]; then
+      tmux switch-client -t "=${_session}"
+    else
+      tmux attach-session -t "=${_session}"
+    fi
+    return $?
+  fi
+
+  echo "creating new workspace ${_session}"
+
+  # Build the workspace detached and set new pane titles at creation (tmux 3.8).
+  # Titles below account for the final pane indices after subsequent splits.
+  if ! tmux \
+    new-session -d -s "${_session}" -n "${_main}" "${_agent_command}" \; \
+    select-pane -t "${_session}:${_main}.1" -T "${_heavenly_king_2}" \; \
+    split-window -h -p 70 -t "${_session}:${_main}.1" -T 'MonkeyNeverCramp' \; \
+    split-window -h -p 40 -t "${_session}:${_main}.2" -T "${_heavenly_king_3}" "${_agent_command}" \; \
+    split-window -v -p 50 -t "${_session}:${_main}.1" -T "${_heavenly_king_1}" "${_agent_command}" \; \
+    split-window -v -p 50 -t "${_session}:${_main}.4" -T "${_heavenly_king_4}" "${_agent_command}" \; \
+    new-window -d -t "${_session}:" -n "${_second}" \; \
+    select-pane -t "${_session}:${_second}.1" -T "coder1" \; \
+    split-window -h -p 40 -t "${_session}:${_second}.1" -T "unit tester1" \; \
+    split-window -h -p 50 -t "${_session}:${_second}.1" -T "coder3" \; \
+    split-window -h -p 50 -t "${_session}:${_second}.3" -T "integration tester" \; \
+    split-window -v -p 50 -t "${_session}:${_second}.1" -T "coder2" \; \
+    split-window -v -p 50 -t "${_session}:${_second}.3" -T "coder4" \; \
+    split-window -v -p 50 -t "${_session}:${_second}.5" -T "unit tester2" \; \
+    split-window -v -p 50 -t "${_session}:${_second}.7" -T "reviewer" \; \
+    send-keys -t "${_session}:${_second}.1" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.2" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.3" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.4" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.5" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.6" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.7" "${_agent_command}" C-m \; \
+    send-keys -t "${_session}:${_second}.8" "${_agent_command}" C-m \; \
+    select-window -t "${_session}:${_main}" \; \
+    select-pane -t "${_session}:${_main}.1"
+  then
+    echo "Failed to create tmux workspace '${_session}'." >&2
+    return 1
+  fi
+
+  # Enter the completed workspace correctly from inside or outside tmux.
+  if [[ -n "${TMUX:-}" ]]; then
+    tmux switch-client -t "=${_session}"
+  else
+    tmux attach-session -t "=${_session}"
+  fi
 }

@@ -1,16 +1,14 @@
 " This is Yifeng's .vimrc file
-" Last updated @ 2026/01/22
+" Last updated @ 2026/10/22
 
 """""""""""""""""""""""
 " Plug plugin session.
 """""""""""""""""""""""
-set nocompatible
 filetype off
 
 " https://vi.stackexchange.com/questions/25086/vim-hangs-when-i-open-a-typescript-file
 " Fix the issue that .tsx file cannot be open via Vim.
 set re=2
-set termencoding=utf-8
 set encoding=utf8
 set fileencodings=utf8,ucs-bom,gbk,cp936,gb2312,gb18030
 
@@ -19,7 +17,6 @@ call plug#begin('~/.vim/plugged')
 
 " Color schema related
 """""""""""""""""""""""
-Plug 'altercation/vim-colors-solarized'
 Plug 'itchyny/lightline.vim'
 Plug 'morhetz/gruvbox'
 """""""""""""""""""""""
@@ -78,17 +75,18 @@ set cmdheight=1
 set switchbuf=useopen
 set showtabline=2
 set winwidth=79
-" Prevent Vim from clobbering the scrollback buffer. See
-" http://www.shallowsky.com/linux/noaltscreen.html
-set t_ti= t_te=
 " keep more context when scrolling off the end of a buffer
 set scrolloff=5
 " make no backups at all
-set nobackup
-set nowritebackup
-" group all .swp files in one location
-set backupdir=~/.vim-tmp,~/.tmp,~/tmp,/var/tmp,/tmp
-set directory=~/.vim-tmp,~/.tmp,~/tmp,/var/tmp,/tmp
+" set nobackup
+" set nowritebackup
+" set noswapfile
+set undofile
+" Keep recovery files in private, dedicated directories. A trailing // makes
+" Vim encode the full source path and avoids filename collisions.
+set backupdir=~/.vim/backup//
+set directory=~/.vim/swap//
+set undodir=~/.vim/undo//
 " allow backspacing over everything in insert mode
 set backspace=indent,eol,start
 " display command while typing
@@ -105,7 +103,7 @@ set updatetime=300
 " variable prevents the iskeyword change so it can't hurt anyone.
 let g:sh_noisk=1
 " Turn on folding
-set foldmethod=syntax
+set foldmethod=manual
 set foldlevel=99
 " Insert only one space when joining lines that contain sentence-terminating
 " punctuation like `.`.
@@ -114,16 +112,29 @@ set nojoinspaces
 set autoread
 " set line number.
 set number relativenumber
-
-set path+=**                    " Searches current directory recursively.
-set noswapfile
-
+" Searches current directory recursively.
+set path+=**
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 " CUSTOM AUTOCMDS
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+function! StripTrailingWhitespace() abort
+  if &binary || !&modifiable || &readonly
+        \ || index(['diff', 'gitcommit', 'mail', 'markdown'], &filetype) >= 0
+    echo "Cannot strip trailing whitespace for binary/readonly/non-modifiable files!"
+    return
+  endif
+
+  let l:view = winsaveview()
+  let l:search = @/
+  keeppatterns silent! %s/\s\+$//e
+  let @/ = l:search
+  call winrestview(l:view)
+endfunction
+
 augroup vimrcEx
-  " remove trailing whitespaces triggered by pre buffer write event
-  autocmd BufWritePre * :%s/\s\+$//e
+  autocmd!
+  " Remove trailing whitespace from ordinary text/code files before writing.
+  autocmd BufWritePre * call StripTrailingWhitespace()
   autocmd FileType python nnoremap <buffer> <leader>c I#<esc>
   " recover last cursor position unless it's invalid or in an event handler
   autocmd BufReadPost *
@@ -135,7 +146,7 @@ augroup vimrcEx
   " autocmd FileType ruby,haml,eruby,yaml,html,javascript,typescript,java,scala set ai sw=2 sts=2 et
   " autocmd FileType python set ai sw=4 sts=4 et
 
-  autocmd! BufRead,BufNewFile *.sass setfiletype sass
+  autocmd BufRead,BufNewFile *.sass setfiletype sass
 
   autocmd BufRead *.mkd  set ai formatoptions=tcroqn2 comments=n:&gt;
   autocmd BufRead *.markdown  set ai formatoptions=tcroqn2 comments=n:&gt;
@@ -152,19 +163,13 @@ set laststatus=2
 """"""""""""
 " Syntax
 """""""""""
-syntax on
 syntax enable
 
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 " COLOR & Scheme
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-let g:solarized_termcolors=256
-let g:rehash256=1
 set background=dark
 colorscheme gruvbox
-" Magic that make Kitty schem background consistent with VIM scheme.
-" https://github.com/kovidgoyal/kitty/issues/108#issuecomment-320492663
-let &t_ut=''
 
 """"""""""""""""""
 " Mapping & Leader
@@ -188,11 +193,6 @@ map <Leader>sp :SplitVifm<CR>
 map <Leader>dv :DiffVifm<CR>
 map <Leader>tv :TabVifm<CR>
 
-" Move around splits with <c-hjkl>
-nnoremap <c-h> <c-w>h  " Left panel.
-nnoremap <c-j> <c-w>j  " Down panel.
-nnoremap <c-k> <c-w>k  " Up panel.
-nnoremap <c-l> <c-w>l  " Right panel.
 " Tab operation shortcut.
 nnoremap <Leader>te :tabedit<Space>
 nnoremap <Leader>th :tabfirst<CR>
@@ -220,26 +220,11 @@ noremap <Down> :echo noarrowkeys<CR>
 noremap <Left> :echo noarrowkeys<CR>
 noremap <Right> :echo noarrowkeys<CR>
 
-" Insert a hash rocket with <c-l>
-" inoremap <c-l> <space>=><space>
-" Insert a left rocket with <c-k>
-" inoremap <c-k> <space><-<space>
-" Plugins shortcuts
-
-" lsp-gopls
-" augroup LspGo
-"   au!
-"   autocmd User lsp_setup call lsp#register_server({
-"       \ 'name': 'gopls',
-"       \ 'cmd': {server_info->['gopls']},
-"       \ 'whitelist': ['go'],
-"       \ })
-" augroup END
-
-nnoremap <buffer> <leader><leader>d <plug>(coc-definition)
-noremap  <buffer> <leader><leader>i <plug>(coc-implementation)
-noremap  <buffer> <leader><leader>t <plug>(coc-type-definition)
-noremap  <buffer> <leader><leader>r <plug>(coc-references)
+" Coc global shortcuts.
+nnoremap <silent> <leader><leader>d <Plug>(coc-definition)
+nnoremap <silent> <leader><leader>i <Plug>(coc-implementation)
+nnoremap <silent> <leader><leader>t <Plug>(coc-type-definition)
+nnoremap <silent> <leader><leader>r <Plug>(coc-references)
 
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 " MULTIPURPOSE TAB KEY
@@ -260,69 +245,6 @@ inoremap <silent><expr> <Tab> InsertTabWrapper()
 inoremap <silent><expr> <S-Tab> coc#pum#visible() ? coc#pum#prev(1) : "\<C-h>"
 inoremap <silent><expr> <CR> coc#pum#visible() ? coc#pum#confirm() : "\<CR>"
 
-
-""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-" RENAME CURRENT FILE
-""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-function! RenameFile()
-    let old_name = expand('%')
-    echom 'old: ' . old_name
-    call inputsave()
-    let new_name = input('New file name: ')
-    " to avoid Vim typeahead mechanism.
-    call inputrestore()
-
-    if new_name != '' && new_name != old_name
-        exec ':saveas ' . new_name
-        exec ':silent !rm ' . old_name
-        redraw!
-    endif
-endfunction
-map <leader>n :call RenameFile()<cr>
-
-""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-" RUN CURRENT FILE
-""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-function! SaveAndRunCurrentFile()
-    " Save current file before run.
-    exec ':w'
-    let current_filetype = &filetype
-    if (current_filetype == 'go')
-        exec ':!go run %'
-    elseif (current_filetype == 'python')
-        exec ':!python3 %'
-    elseif (current_filetype == 'java')
-        exec ':!javac % && java %:r'
-    elseif (current_filetype == 'rust')
-        "let dir = fnamemodify('.', ':p')
-        "let project = split(dir, '/')[-1]
-        "echo 'Cargo Building project [' . project ']...'
-        " The following cargo build command is customized for monkeos project.
-        "exec ':!cargo rustc -- -Z pre-link-arg=-lSystem && ./target/debug/' . project
-        exec ':!rustc % && RUST_BACKTRACE=1 ./%:r && rm ./%:r'
-    elseif (current_filetype == 'cpp')
-        exec ':!g++ % -o ./%:r && ./%:r'
-    else
-        echo 'file type ' . current_filetype . ' not supported'
-    endif
-    "autocmd BufNewFile,BufRead go exec ':!go run %<cr>'
-endfunction
-map <leader>r :call SaveAndRunCurrentFile()<cr>
-
-""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-" OpenChangedFiles COMMAND
-" Open a split for each dirty file in git
-""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
-function! OpenChangedFiles()
-  only " Close all windows, unless they're modified
-  let status = system('git status -s | grep "^ \?\(M\|A\|UU\)" | sed "s/^.\{3\}//"')
-  let filenames = split(status, "\n")
-  exec "edit " . filenames[0]
-  for filename in filenames[1:]
-    exec "sp " . filename
-  endfor
-endfunction
-command! OpenChangedFiles :call OpenChangedFiles()
 
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 " RemoveFancyCharacters COMMAND

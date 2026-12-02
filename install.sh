@@ -59,8 +59,40 @@ install_dotfiles () {
         exit 1
     else
         link_dotfiles
-        exit 0
     fi
+}
+
+install_agents_dot_md () {
+    local agents_source
+    local agents_target
+    local agents_backup
+    agents_source="$(cd -- "$DOT_FILE_RELATIVE_DIR" && pwd)/AGENTS.md"
+
+    if [ ! -f "$agents_source" ]; then
+        echo "Missing shared agent instructions: $agents_source" >&2
+        return 1
+    fi
+
+    for agents_target in \
+        "${HOME}/.trae/AGENTS.md" \
+        "${HOME}/.codex/AGENTS.md" \
+        "${HOME}/.claude/CLAUDE.md" \
+        "${HOME}/.gemini/GEMINI.md"; do
+        mkdir -p "$(dirname -- "$agents_target")"
+        if [ -L "$agents_target" ] && [ "$(readlink "$agents_target")" = "$agents_source" ]; then
+            continue
+        fi
+        if [ -e "$agents_target" ] || [ -L "$agents_target" ]; then
+            agents_backup="${agents_target}.backup.$(date +%Y%m%d%H%M%S)"
+            while [ -e "$agents_backup" ] || [ -L "$agents_backup" ]; do
+                agents_backup="${agents_backup}.bak"
+            done
+            echo "Backing up $agents_target to $agents_backup"
+            mv -- "$agents_target" "$agents_backup"
+        fi
+        echo "ln -s $agents_source $agents_target"
+        ln -s -- "$agents_source" "$agents_target"
+    done
 }
 
 install_config () {
@@ -73,4 +105,5 @@ install_config () {
 }
 
 install_dotfiles
-#install_config
+install_agents_dot_md
+install_config
